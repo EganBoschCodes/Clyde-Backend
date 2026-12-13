@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+# Loopback only: the website proxies /api/chat/* to this port. Never bind it publicly.
+HOST="127.0.0.1"
+PORT="${CLYDE_CHAT_PORT:-8766}"
+
+# --no-sync: a session may be mid-edit on pyproject/uv.lock; the runner must still start.
+exec uv run --no-sync uvicorn clyde_chat.app:app --host "$HOST" --port "$PORT"

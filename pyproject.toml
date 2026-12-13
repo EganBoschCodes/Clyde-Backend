@@ -16,7 +16,7 @@ package = false
 home-assistant-lib = { path = "../Home-Assistant-Lib", editable = true }
 
 [tool.pyright]
-include = ["clyde", "scripts"]
+include = ["clyde", "clyde_chat", "scripts"]
 pythonVersion = "3.14"
 venvPath = "."
 venv = ".venv"
