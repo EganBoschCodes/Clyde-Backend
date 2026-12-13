@@ -104,7 +104,7 @@ the runner itself has no auth and must never be bound to a public interface.
 
 | Route | Purpose |
 |-------|---------|
-| `GET /chat/health` | `{ok, logged_in, busy}` |
+| `GET /chat/health` | `{ok, logged_in, busy, reason, warning, login_expires_at}`: `logged_in` is the real auth check (layers 1-4 plus the last keepalive), cached 30s |
 | `GET /chat/sessions` | Sessions, newest first: `{id, title, status, created_at, updated_at}` |
 | `POST /chat/sessions` `{message}` | Start a conversation → `201 {id}` (`409` busy, `503` not logged in) |
 | `POST /chat/sessions/{id}/messages` `{message}` | Continue via `--resume` → `202` (same `409`/`503`) |
@@ -119,15 +119,43 @@ session runs at a time, and each run is capped at 45 minutes.
 
 **Subscription billing only.** The runner fails closed at several layers:
 
-1. Refuses to start without `CLAUDE_CODE_OAUTH_TOKEN` (from
-   `claude setup-token`, supplied via the unit's `EnvironmentFile`).
+1. Refuses to start without a subscription login. That is either
+   `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`, via the unit's optional
+   `EnvironmentFile`) or the normal interactive `claude` login stored in
+   `~/.claude/.credentials.json` (`claudeAiOauth`, with the `user:inference`
+   scope and an unexpired refresh token). The token wins if both exist. Only
+   metadata (expiry times, scopes) is read from the credentials file.
 2. Builds the child env from an allowlist, so `ANTHROPIC_*`,
-   `CLAUDE_CODE_USE_*` and similar never reach `claude`.
+   `CLAUDE_CODE_USE_*` and similar never reach `claude`. `HOME` is set
+   explicitly so `claude` finds `~/.claude`.
 3. Scans every settings file the child could load for `apiKeyHelper` or
    API-key `env` entries.
-4. Requires `claude auth status` to report `oauth_token` / `firstParty`.
+4. Requires `claude auth status` to report `apiProvider: firstParty`, no
+   `apiKeySource`, and the `authMethod` matching the login from layer 1:
+   `oauth_token` for the env token, `claude.ai` for the stored login.
 5. Kills the session if the stream-json `init` event's `apiKeySource` is
    anything but `none`. It emits an `auth` event either way.
+
+**Login keepalive.** `python -m clyde_chat.keepalive` runs daily from the
+`clyde-chat-keepalive.timer` (as the deploy user, same env file and PATH as the
+runner). It runs `claude doctor` with the same stripped env. Doctor loads the
+account's remote settings, which refreshes an expired access token (these last
+8h) without a model call. If the access token is still expired afterwards, it
+falls back to a one-turn, no-tools `claude -p --model haiku` ping, which is
+held to the same `apiKeySource == "none"` rule. It then re-checks
+`claude auth status`. The result is logged to the journal and written to
+`~/.local/share/clyde-chat/keepalive.json`. A failure makes health report
+`logged_in: false` with a `reason` until the credentials file changes (a
+re-login or a successful refresh). A failed run retries every 15 minutes.
+
+The stored login has a hard expiry about 30 days after `claude` login
+(`login_expires_at` in health). Refreshing does not extend it. Health adds a
+`warning` 5 days out. Log in again by running `claude` on the server.
+
+```bash
+journalctl -u clyde-chat-keepalive -n 20 --no-pager   # last keepalive runs
+sudo systemctl start clyde-chat-keepalive.service      # run it now
+```
 
 **Session setup.** The working directory is the folder holding both repos, with
 `--setting-sources user`. The runner generates a `--settings` file that merges
@@ -138,9 +166,10 @@ repo. Permissions are an explicit allowlist (`clyde_chat/cli/permissions.py`)
 under `--permission-mode dontAsk`, so anything not allowed is denied instead of
 prompting. MCP servers are disabled (`--strict-mcp-config`).
 
-Example unit (adjust paths and user):
+Example units (adjust paths and user):
 
 ```ini
+# clyde-chat.service
 [Service]
 User=<deploy-user>
 WorkingDirectory=<smart-home>/Clyde
@@ -148,6 +177,27 @@ EnvironmentFile=-/etc/clyde-chat.env
 Environment=PATH=<home>/.local/bin:<home>/.bun/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=<smart-home>/Clyde/run-chat
 Restart=on-failure
+
+# clyde-chat-keepalive.service
+[Unit]
+StartLimitIntervalSec=0
+[Service]
+Type=oneshot
+User=<deploy-user>
+WorkingDirectory=<smart-home>/Clyde
+EnvironmentFile=-/etc/clyde-chat.env
+Environment=PATH=<home>/.local/bin:<home>/.bun/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=<home>/.local/bin/uv run --no-sync python -m clyde_chat.keepalive
+Restart=on-failure
+RestartSec=15min
+
+# clyde-chat-keepalive.timer
+[Timer]
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=1h
+Persistent=true
+[Install]
+WantedBy=timers.target
 ```
 
 ---

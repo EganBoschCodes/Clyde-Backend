@@ -27,6 +27,13 @@ def read_text(path: Path) -> Result[str]:
         return err(e, f"Failed to read {path}")
 
 
+def file_mtime(path: Path) -> Result[datetime]:
+    try:
+        return ok(datetime.fromtimestamp(path.stat().st_mtime, UTC))
+    except OSError as e:
+        return err(e, f"Failed to stat {path}")
+
+
 def write_text_atomic(path: Path, content: str) -> Result[None]:
     tmp = path.with_name(path.name + ".tmp")
     try:

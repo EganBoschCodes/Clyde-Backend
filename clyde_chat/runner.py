@@ -8,13 +8,13 @@ from pydantic import BaseModel, ConfigDict
 import clyde_chat.cli as cli
 import clyde_chat.guard as guard
 import clyde_chat.utils as utils
+from clyde_chat.auth_cache import AuthCache, AuthState
 from clyde_chat.config import KILL_GRACE_SECONDS, MAX_RUNTIME_SECONDS, SMART_HOME_DIR, STDERR_TAIL_LINES, STREAM_LINE_LIMIT
 from clyde_chat.errors import BusyError, NotLoggedInError, SessionNotFoundError
 from clyde_chat.models import EventData, PendingEvent, SessionMeta, SessionStatus
 from clyde_chat.store import SessionStore
 from clyde_chat.translate import InitEvent, ResultEvent, StreamEnvelope, translate
 
-PRE_INIT_OUTPUT_TYPES = ("assistant", "user", "result")
 SHUTDOWN_WAIT_SECONDS = 10
 
 
@@ -43,16 +43,19 @@ class ChatRunner:
     def __init__(self, store: SessionStore) -> None:
         self.store = store
         self.active: ActiveRun | None = None
+        self.auth = AuthCache()
 
-    def logged_in(self) -> bool:
-        return guard.get_token(os.environ) is not None
+    async def auth_state(self) -> AuthState:
+        return await self.auth.get(os.environ)
 
     def busy(self) -> bool:
         return self.active is not None
 
     def check_ready(self) -> utils.Result[None]:
-        if not self.logged_in():
-            return utils.err(NotLoggedInError("not logged in"))
+        # Cheap layer-1 check here; preflight runs the full auth check before anything is spawned.
+        _, error = guard.find_login(os.environ)
+        if error:
+            return utils.err(error)
         if self.busy():
             return utils.err(BusyError("a chat session is already running"))
         return utils.ok(None)
@@ -130,19 +133,14 @@ class ChatRunner:
             self.store.set_status(run.session_id, status)
 
     async def preflight(self) -> utils.Result[LaunchPlan]:
-        env, error = guard.build_child_env(os.environ)
-        if error:
-            return utils.err(error)
+        # Write the generated settings first so the auth check's settings scan covers them too.
         settings_path, error = cli.write_child_settings()
         if error:
             return utils.err(error, "Failed to build child settings")
-        _, error = guard.scan_settings()
+        report, error = await self.auth.check(os.environ)
         if error:
             return utils.err(error)
-        _, error = await guard.check_auth_status(env)
-        if error:
-            return utils.err(error)
-        return utils.ok(LaunchPlan(env=env, settings_path=settings_path))
+        return utils.ok(LaunchPlan(env=report.child.env, settings_path=settings_path))
 
     async def execute(self, run: ActiveRun, message: str, resume_id: str | None) -> SessionStatus:
         plan, error = await self.preflight()
@@ -228,7 +226,7 @@ class ChatRunner:
         if envelope.type == "system" and envelope.subtype == "init":
             self.handle_init(run, raw)
             return
-        if envelope.type in PRE_INIT_OUTPUT_TYPES:
+        if envelope.type in guard.PRE_INIT_OUTPUT_TYPES:
             run.violation = True
             self.emit(run.session_id, "error", {"message": "Billing guard: claude produced output before its init event; session killed."})
 

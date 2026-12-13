@@ -21,3 +21,6 @@ def is_forbidden_env_key(key: str) -> bool:
 
 def is_subscription_source(api_key_source: str | None) -> bool:
     return api_key_source in SUBSCRIPTION_API_KEY_SOURCES
+
+# stream-json event types that must never arrive before the init event has been checked.
+PRE_INIT_OUTPUT_TYPES = ("assistant", "user", "result")
