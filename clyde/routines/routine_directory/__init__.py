@@ -15,3 +15,4 @@ from .party import Party
 from .police import Police
 from .spring import Spring
 from .sunset import Sunset
+from .trippy import Trippy

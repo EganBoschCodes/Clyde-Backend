@@ -102,6 +102,14 @@ fade back to the palette) and a rare room-wide cold violet-white
 "lightning" flicker. Overlay sequences are queued per tick; a light that
 is mid-ghost has its drift payloads dropped until it recovers.
 
+`trippy` runs on a 128 BPM beat clock instead of a palette. Each light
+holds a slot in a rainbow spiral that rotates around the room every beat.
+The downbeat punches to full brightness and the rest of the bar melts at
+a softer glow. The last bar of every 16-beat phrase is a "drop", where
+neighboring lights snap between complementary colors. The spiral reverses
+direction every 32 beats and lights swap slots every 64. Brightness
+changes stay well under strobe rates, and there are no white flashes.
+
 ---
 
 ## Custom Routines (Studio)

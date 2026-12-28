@@ -16,6 +16,7 @@ from .routine_directory import (
     Police,
     Spring,
     Sunset,
+    Trippy,
 )
 from .custom import CustomRoutineSpec, build_custom_routine
 from .types import LightRoutine
@@ -38,4 +39,5 @@ ROUTINES: dict[str, type[LightRoutine]] = {
     Police.NAME: Police,
     Spring.NAME: Spring,
     Sunset.NAME: Sunset,
+    Trippy.NAME: Trippy,
 }
