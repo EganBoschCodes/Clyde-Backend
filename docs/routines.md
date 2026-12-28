@@ -110,6 +110,12 @@ neighboring lights snap between complementary colors. The spiral reverses
 direction every 32 beats and lights swap slots every 64. Brightness
 changes stay well under strobe rates, and there are no white flashes.
 
+`hug` is a wind-down routine for the end of the day. It uses only warm
+colors (amber, honey, peach, apricot, rose gold, soft terracotta) and stays
+dim, breathing between about 25% and 45% brightness. The whole room
+breathes together at about 6 breaths per minute, a calm resting rate. On
+every inhale or exhale, each lamp drifts to a different warm shade.
+
 ---
 
 ## Custom Routines (Studio)
