@@ -14,6 +14,7 @@ from .movie import Movie
 from .ocean import Ocean
 from .party import Party
 from .police import Police
+from .puzzle import Puzzle
 from .spring import Spring
 from .sunset import Sunset
 from .trippy import Trippy
